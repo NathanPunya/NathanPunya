@@ -8,6 +8,8 @@ import math
 import os
 import re
 import subprocess
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -104,10 +106,35 @@ def inject_grid(svg: str, stroke: str, rank: dict) -> str:
     return svg + "\n"
 
 
-def fetch(url: str) -> str:
+def fetch(url: str, attempts: int = 4) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": "NathanPunya-stats"})
-    with urllib.request.urlopen(req, timeout=30) as res:
-        return res.read().decode("utf-8")
+    retryable_statuses = {429, 502, 503, 504}
+
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as res:
+                return res.read().decode("utf-8")
+        except urllib.error.HTTPError as exc:
+            exc.close()
+            if exc.code not in retryable_statuses or attempt == attempts - 1:
+                raise
+            delay = 2**attempt
+            print(
+                f"stats card request returned HTTP {exc.code}; "
+                f"retrying in {delay}s ({attempt + 1}/{attempts - 1})"
+            )
+        except (urllib.error.URLError, TimeoutError):
+            if attempt == attempts - 1:
+                raise
+            delay = 2**attempt
+            print(
+                f"stats card request failed; "
+                f"retrying in {delay}s ({attempt + 1}/{attempts - 1})"
+            )
+
+        time.sleep(delay)
+
+    raise RuntimeError("stats card request failed")
 
 
 def github_token() -> str:
